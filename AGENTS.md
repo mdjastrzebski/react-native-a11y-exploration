@@ -54,7 +54,8 @@ The CLI is a user-installed global: `npm install -g agent-device@0.21.44`. Do no
 
 ### Accessibility evidence
 
-- `agent-device snapshot` prints the full accessibility tree, and `snapshot -i` prints only the interactive elements. On iOS the tree comes from XCTest, which reads the same accessibility hierarchy VoiceOver does. On Android it comes from UIAutomator, which can include nodes that TalkBack skips.
+- `agent-device snapshot` prints the full accessibility tree, and `snapshot -i` prints only the interactive elements. On iOS the tree comes from XCTest. It also lists labeled views that VoiceOver cannot focus. For example, an RN `<Text>` is focusable only when its node has an `RCTAccessibilityElement` child, which you can check with `snapshot --json`. On Android it comes from UIAutomator, which includes views TalkBack skips, even `aria-hidden` ones.
 - `agent-device audit` reports advisory a11y findings. On Android it also prints an estimated TalkBack swipe order.
-- On Android, TalkBack is installed on the emulator, so the real screen reader output can be checked as well. Turn it on with `adb shell settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService`. Turn it off with `adb shell settings put secure enabled_accessibility_services ""`. Always turn it off when done, because it changes how taps work.
+- On Android, check real TalkBack with `scripts/talkback.sh` (emulator only): `on`, `next`, `prev`, `activate`, `off`. It sends touches through the emulator console, because `adb shell input` and agent-device gestures skip TalkBack's gesture detection and activate elements directly. Read the focused element from the green focus outline in `adb exec-out screencap -p`. Always run `scripts/talkback.sh off` when done.
+- VoiceOver does not run in the iOS Simulator. On iOS, the evidence is the XCTest tree plus the React Native source. Say so in findings.
 - Treat a snapshot as evidence about the accessibility tree, not as a recording of what the screen reader said. Say which one a finding rests on.
