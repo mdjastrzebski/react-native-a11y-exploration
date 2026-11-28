@@ -32,6 +32,34 @@ Package paths below are relative to the installed package root (`$(npm root -g)/
 | Other evidence channels include logs, network, perf, trace, record, React DevTools, CDP, crash symbolication (`debug`) and audio. | [docs] | `agent-device help commands` |
 | Linux reads AT-SPI. | [docs] | `README.md` "How it works", `linux/atspi-dump.py` |
 
+**Q2: What does the `@eN` notation mean? Give a small example.**
+
+`@eN` is a **ref**: a short handle for one element in the latest snapshot. The `@` marks it as a ref rather than text, `e` stands for element, and `N` is its number in that snapshot's output. Commands accept a ref wherever they take a target, so the agent copies the handle and doesn't need to build a selector or work out coordinates [docs: `README.md` quick start; `help workflow`, "Targets"].
+
+Example, adapted from the README's iOS Contacts walkthrough (refs vary per run):
+
+```text
+$ agent-device snapshot -i
+@e2 [button] "Add"                      <- ref, role, accessible name
+
+$ agent-device press @e2 --settle       # tap that element, then print what changed
++ @e7 [text-field] "First name"         <- "+" = new element, with a ref
+
+$ agent-device fill @e7 "Ada" --settle
+- @e7 [text-field] "First name"         <- "-" = gone in this form
++ @e14 [text-field] "Ada"               <- same field, new ref after the change
+= @e15 [text-field] "Last name"         <- "=" = unchanged
+```
+
+Rules [docs: `README.md`, `help workflow`, `help snapshot`]:
+
+- **A ref is valid only for the output that printed it.** After `press`, `fill`, `type`, `scroll`, `back` or an app change, the old numbers can point at nothing or at a different element. Use the refs from the `--settle` diff, or take a new `snapshot -i`. `open --relaunch` clears them completely. In the example, the field was `@e7` and became `@e14` once its value changed.
+- **Pinned form `@eN-sG`:** `-sG` names the ref generation `G` that issued it. `--scope` output and `audit` print refs this way. A pinned ref from an older generation is rejected instead of hitting whatever now has that number.
+- **A ref is not the element's identity.** For steps that must hold across screens or runs (replay scripts), use selectors such as `id="experiment-T2"` or `role=button label="Add"`. A literal `@handle` inside a selector is just text (`label="@handle"`).
+- **Use the full ref:** copy `@e12` or `@e12-s4` exactly. Placeholders like `@eN` in docs are not valid refs.
+
+In this repo, refs are fine for one-off exploration. Findings should quote selectors or `testID`s, because ref numbers change between runs.
+
 ## 2. iOS Simulator snapshots: the simulator AX bridge
 
 **Mechanism [source].**
@@ -132,6 +160,25 @@ The screen-reader order is "Estimated from a port of TalkBack 16.2's rules, not 
 - There is one daemon per `AGENT_DEVICE_STATE_DIR` (default `~/.agent-device`). It writes `daemon.json`, `daemon.lock` and `daemon.log` [source: `dist/src/*.js` path helper; docs: `help proxy`].
 - `daemon.json` records `port`, `httpPort` and `transport` (`socket`/`http`/`dual`, derived from which ports are open) [source: `dist/src/*.js` `publish({socketPort, httpPort…})`].
 - A command auto-starts the daemon. The daemon exits after **5 minutes** idle, but only once no sessions are open, no requests are in flight and nothing is recording. `AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS` overrides this, and `0` disables it [source: default `3e5` in `dist/src/*.js`; docs: `help physical-device`]. A warm iOS XCTest runner idles out after 5 minutes too.
+
+**Q1: How many agent-device daemons run per machine? One, one per project, or something else?**
+
+One per state directory. With the defaults, that means **one shared daemon per OS user**, whatever the project. It does not depend on the project or git worktree. The following exceptions start more daemons:
+
+| Case | Daemon | Evidence |
+| --- | --- | --- |
+| Default: CLI, MCP server or Node client from any project | One daemon in `~/.agent-device` (or `$AGENT_DEVICE_HOME`), shared by every project and worktree that user runs | [source] `dist/src/file.js` (default home `~/.agent-device`); `--state-dir` description in `dist/src/flag-registry.js`: "defaults to ~/.agent-device for packages, or a worktree-scoped dev dir from source"; `help daemon` |
+| `--state-dir <path>` or `AGENT_DEVICE_STATE_DIR` set | One more daemon for each distinct directory | [source] `dist/src/daemon-client-lifecycle.js` (`paths` come from `stateDir ?? env.AGENT_DEVICE_STATE_DIR`) |
+| `replay` or `test` with no explicit state dir and no remote URL | A throwaway daemon of its own, in `$TMPDIR/agent-device-replay-daemon-*`, stopped when the run ends | [source] `dist/src/daemon-client-lifecycle.js` (`X()` matches only `replay`/`test`, which sets `ownedStateDir`); `dist/src/daemon-registration-owner.js` (`mkdtempSync(tmpdir(), 'agent-device-replay-daemon-')`) |
+| Embedded via the Node API `startAgentDevice({ stateDir })` | Runs inside the caller's process. A `stateDir` is required, so it is separate from the default daemon. | [source] `dist/src/*.js` (`startAgentDevice` throws without `stateDir`) |
+| Run from an agent-device source checkout (contributors) | One daemon per worktree, in a worktree-scoped dev dir | [source] `--state-dir` flag description |
+| Remote (`AGENT_DEVICE_DAEMON_BASE_URL`) | No local daemon is started. Commands go over HTTP to the remote one. | [source] `dist/src/daemon-client-lifecycle.js` |
+
+Within one state directory a lock (`daemon.lock`) and the `daemon.json` record keep it to a single daemon. A client whose version differs from the running daemon retires that daemon and starts a fresh one; it does not start a second one alongside [source: `retireIncompatibleContender` and the `incompatible` path in `dist/src/daemon-client-lifecycle.js` and `dist/src/daemon-client-ensure.js`].
+
+Projects still stay apart inside the shared daemon. Sessions are scoped to the caller's workspace (git worktree) and platform [docs: README "How it works"; `help commands`, `--session`: "implicit default is scoped to this workspace + platform"]. Device ownership across *different* daemons uses host-global claim files in `~/.agent-device/device-claims` (`AGENT_DEVICE_CLAIMS_DIR` overrides it) [source: `dist/src/file.js`]. So a replay daemon and the default daemon cannot both take the same simulator [docs: `help workflow`, "open device claims reclaim other worktrees' warm runners"].
+
+For this repo: every `agent-device` call from `experiments/`, from the main checkout or from any agent worktree reaches the same `~/.agent-device` daemon. The exception is `replay`/`test`, which each get their own.
 
 **Transport [source].**
 
