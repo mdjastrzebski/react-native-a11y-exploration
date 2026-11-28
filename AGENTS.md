@@ -36,3 +36,25 @@ Use only these existing devices. Do not create or install other simulators or em
 2. Register it in `experiments/src/experiments/index.ts`. The home list entry gets `testID="experiment-<id>"`.
 3. Run it on both platforms. Record the observed behavior in `findings/<id>.md`: the setup, the raw evidence (snapshot excerpts), and the conclusion.
 4. Keep each experiment in its own PR.
+
+## agent-device
+
+Use [agent-device](https://github.com/callstack/agent-device) to drive the app on the simulator or emulator and read its native accessibility tree. Use it only for app and device automation tasks. The skills in `.agents/skills/` (Claude Code reaches them through symlinks in `.claude/skills/`) cover the basics: `agent-device`, `ios-simulator`, `android-emulator`. Restore them with `npx skills experimental_install`.
+
+The CLI is a user-installed global: `npm install -g agent-device@0.21.44`. Do not install or upgrade it yourself. If it is missing, ask the user.
+
+- App id on both platforms: `com.mdjastrzebski.a11yexperiments`.
+- Start Metro first (`yarn start` in `experiments/`), then open the app:
+  - `agent-device open com.mdjastrzebski.a11yexperiments --platform ios --device "iPhone 17" --relaunch`
+  - `agent-device open com.mdjastrzebski.a11yexperiments --platform android --relaunch`
+- Open an experiment with `agent-device press 'id="experiment-<id>"' --settle`. The back button is `id="back"`.
+- Run each `agent-device` call as its own command. Do not chain calls with `;`, `&&` or `|`.
+- For a JS-only change, run `agent-device metro reload`. For a native change, rebuild with `yarn ios` or `yarn android`.
+- Finish with `agent-device close`.
+
+### Accessibility evidence
+
+- `agent-device snapshot` prints the full accessibility tree, and `snapshot -i` prints only the interactive elements. On iOS the tree comes from XCTest, which reads the same accessibility hierarchy VoiceOver does. On Android it comes from UIAutomator, which can include nodes that TalkBack skips.
+- `agent-device audit` reports advisory a11y findings. On Android it also prints an estimated TalkBack swipe order.
+- On Android, TalkBack is installed on the emulator, so the real screen reader output can be checked as well. Turn it on with `adb shell settings put secure enabled_accessibility_services com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService`. Turn it off with `adb shell settings put secure enabled_accessibility_services ""`. Always turn it off when done, because it changes how taps work.
+- Treat a snapshot as evidence about the accessibility tree, not as a recording of what the screen reader said. Say which one a finding rests on.
