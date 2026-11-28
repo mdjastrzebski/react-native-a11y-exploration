@@ -60,6 +60,38 @@ Rules [docs: `README.md`, `help workflow`, `help snapshot`]:
 
 In this repo, refs are fine for one-off exploration. Findings should quote selectors or `testID`s, because ref numbers change between runs.
 
+**Q3: What are producers, and why are there names like `revyl-*`?**
+
+A producer is the component that **produced a snapshot tree**. It is a snapshot source, not an input or gesture mechanism. Each snapshot is tagged with two names [source: `dist/src/sdk-selectors.d.ts`, `SnapshotProvenance`, `KnownSnapshotProducer`]:
+
+- **backend (channel):** the platform family that shapes the tree: `xctest` (Apple), `android`, `harmonyos-arkui`, `macos-helper`, `linux-atspi`, `web`.
+- **producer:** the program that actually read the tree on that channel.
+
+The list mixes local readers with cloud-provider readers, because a device in a cloud can only be read through that provider's API. The registry, `SNAPSHOT_PRODUCERS` in `dist/src/sdk-batch.js`, maps each producer to its channels and quality traits:
+
+| Producer | Channel | What reads the tree | Truncation reported | Residue |
+| --- | --- | --- | --- | --- |
+| `simulator-ax-bridge` | xctest | Local iOS Simulator AX bridge (section 2) | yes | source-measured |
+| `apple-runner` | xctest | agent-device's XCTest runner: the bridge's fallback, and physical iOS/tvOS | yes | source-measured |
+| `android-uiautomator` | android | Local snapshot-helper APK, which emits UIAutomator XML (section 3) | yes | source-measured |
+| `appium-source` | xctest, android | A WebDriver/Appium page-source call on a hosted device. In the bundle it is used by the BrowserStack runtime. | no | provider-derived |
+| `revyl-ios-tree`, `revyl-android-tree` | xctest / android | The tree the Revyl cloud-device API returns. It comes from the separately installed `@agent-device/revyl` plugin. | no | provider-derived |
+| `cdp-dom` | android | Chrome DevTools Protocol DOM. In the bundle it is required for provider Android TV, which is web-based TV apps. | yes | source-measured |
+| `harmonyos-uitest` | harmonyos-arkui | HarmonyOS ArkUI `uitest` | yes | source-measured |
+| `macos-helper` | macos-helper | Local macOS accessibility helper | yes | source-measured |
+| `linux-atspi` | linux-atspi | AT-SPI (`linux/atspi-dump.py`) | yes | source-measured |
+| `agent-browser` | web | Vercel's `agent-browser` (refs it issues itself) | yes | source-measured |
+
+Sources: [source] `dist/src/sdk-batch.js` (registry), `dist/src/runtime13.js` + `dist/src/webdriver-ios-snapshot.js` (`appium-source`, imported by `browserstack*.js`), `dist/src/provider-plugin-catalog.js` (`revyl` → `@agent-device/revyl`), `dist/src/screenshot-runtime.js` (`provider-android-tv` requires `cdp-dom`); [docs] `help remote` (Revyl: `plugins add @agent-device/revyl`, `connect revyl`, `REVYL_API_KEY`).
+
+Why the tag matters:
+
+- **Different quality rules.** Provider-derived trees cannot report truncation. Settle uses a per-producer quiet window: 300 ms for the AX bridge, 500 ms for the others. The sparse-tree warnings also differ (`xctest-query` for the runner, `appium-page-source` for Appium).
+- **Different role mapping.** Selector role matching normalizes type names per producer. For example, `XCUIElementType…`/`UI…`/`AX…` prefixes are stripped for `apple-runner`/`simulator-ax-bridge`, and Android `type`/`role` are mapped for `android-uiautomator` [source: `dist/src/sdk-batch.js`].
+- **Plugins can add their own.** The type also accepts a `ThirdPartySnapshotProducer` (any string), so provider plugins such as Revyl, TestMu, webOS and Tizen can name new sources [source: `dist/src/sdk-selectors.d.ts`, `dist/src/provider-plugin-catalog.js`].
+
+For this repo, only `simulator-ax-bridge`, `apple-runner` and `android-uiautomator` apply. When a finding quotes a snapshot, it is worth noting which one produced it: `snapshot --json` carries the provenance, and on iOS the producer depends on whether the bridge refused the capture. [unverified: that `--json` output exposes the producer field to the CLI user; the type is in the SDK.]
+
 ## 2. iOS Simulator snapshots: the simulator AX bridge
 
 **Mechanism [source].**
