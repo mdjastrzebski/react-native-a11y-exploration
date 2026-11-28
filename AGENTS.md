@@ -25,10 +25,7 @@ npx expo install <pkg>   # add deps with versions compatible with the SDK
 
 ## Devices
 
-Use only these existing devices. Do not create or install other simulators or emulators.
-
-- iOS: `iPhone 17` simulator (UDID `BD2E08E0-9F7D-42B2-8A43-09034635CEAF`)
-- Android: `plaintext_vrt_api36_pixel9` AVD (API 36)
+Before running anything on a device, ask the user which iOS simulator and which Android emulator (AVD) to use. List the existing ones (`xcrun simctl list devices available`, `emulator -list-avds`) to offer as choices. Do not create or install simulators or emulators unless the user asks. Record the devices you used in the findings.
 
 ## Adding an experiment
 
