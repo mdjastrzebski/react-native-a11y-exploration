@@ -36,3 +36,26 @@ Use only these existing devices. Do not create or install other simulators or em
 2. Register it in `experiments/src/experiments/index.ts`. The home list entry gets `testID="experiment-<id>"`.
 3. Run it on both platforms. Record the observed behavior in `findings/<id>.md`: the setup, the raw evidence (snapshot excerpts), and the conclusion.
 4. Keep each experiment in its own PR.
+
+## agent-device
+
+Use [agent-device](https://github.com/callstack/agent-device) to drive the app on the simulator or emulator and read its native accessibility tree. Use it only for app and device automation tasks. The skills in `.agents/skills/` (Claude Code reaches them through symlinks in `.claude/skills/`) cover the basics: `agent-device`, `ios-simulator`, `android-emulator`. Restore them with `npx skills experimental_install`.
+
+The CLI is a user-installed global: `npm install -g agent-device@0.21.44`. Do not install or upgrade it yourself. If it is missing, ask the user.
+
+- App id on both platforms: `com.mdjastrzebski.a11yexperiments`.
+- Start Metro first (`yarn start` in `experiments/`), then open the app:
+  - `agent-device open com.mdjastrzebski.a11yexperiments --platform ios --device "iPhone 17" --relaunch`
+  - `agent-device open com.mdjastrzebski.a11yexperiments --platform android --relaunch`
+- Open an experiment with `agent-device press 'id="experiment-<id>"' --settle`. The back button is `id="back"`.
+- Run each `agent-device` call as its own command. Do not chain calls with `;`, `&&` or `|`.
+- For a JS-only change, run `agent-device metro reload`. For a native change, rebuild with `yarn ios` or `yarn android`.
+- Finish with `agent-device close`.
+
+### Accessibility evidence
+
+- `agent-device snapshot` prints the full accessibility tree, and `snapshot -i` prints only the interactive elements. On iOS the tree comes from XCTest. It also lists labeled views that VoiceOver cannot focus. For example, an RN `<Text>` is focusable only when its node has an `RCTAccessibilityElement` child, which you can check with `snapshot --json`. On Android it comes from UIAutomator, which includes views TalkBack skips, even `aria-hidden` ones.
+- `agent-device audit` reports advisory a11y findings. On Android it also prints an estimated TalkBack swipe order.
+- On Android, check real TalkBack with `scripts/talkback.sh` (emulator only): `on`, `next`, `prev`, `activate`, `off`. It sends touches through the emulator console, because `adb shell input` and agent-device gestures skip TalkBack's gesture detection and activate elements directly. Read the focused element from the green focus outline in `adb exec-out screencap -p`. Always run `scripts/talkback.sh off` when done.
+- VoiceOver does not run in the iOS Simulator. On iOS, the evidence is the XCTest tree plus the React Native source. Say so in findings.
+- Treat a snapshot as evidence about the accessibility tree, not as a recording of what the screen reader said. Say which one a finding rests on.
