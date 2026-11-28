@@ -57,9 +57,13 @@ function ExperimentScreen({ experiment, onBack }: { experiment: Experiment; onBa
           {experiment.title}
         </Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content}>
+      {experiment.fullScreen ? (
         <Screen />
-      </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content}>
+          <Screen />
+        </ScrollView>
+      )}
     </View>
   );
 }
